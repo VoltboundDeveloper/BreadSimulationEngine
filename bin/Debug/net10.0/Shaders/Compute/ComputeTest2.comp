@@ -1,0 +1,41 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0)
+buffer InputA
+{
+    int a[];
+};
+
+layout(std430, binding = 1)
+buffer InputB
+{
+    int b[];
+};
+
+layout(std430, binding = 2)
+buffer InputC
+{
+    int c[];
+};
+
+layout(std430, binding = 3)
+buffer Output
+{
+    int result[];
+};
+
+void main()
+{
+    uint id =
+        gl_GlobalInvocationID.x;
+
+    if(id >= 4)
+        return;
+
+    result[id] =
+        a[id] +
+        b[id] +
+        c[id];
+}

@@ -1,0 +1,64 @@
+#version 450
+
+// Mỗi thread xử lý đúng 1 ô của lưới 2D
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer ParamsBuf
+{
+    uint width;
+    uint height;
+    uint wrap;   // 1 = lưới cuộn tròn (mép trái nối mép phải, trên nối dưới), 0 = ngoài mép coi là chết
+    uint pad;
+} P;
+
+layout(std430, binding = 1) readonly buffer InBuf { uint cellsIn[]; };
+layout(std430, binding = 2) writeonly buffer OutBuf { uint cellsOut[]; };
+
+// Trạng thái của ô (x, y): 1 = sống, 0 = chết hoặc nằm ngoài lưới
+uint cellAt(int x, int y)
+{
+    int w = int(P.width);
+    int h = int(P.height);
+
+    if (P.wrap != 0u)
+    {
+        x = (x + w) % w;
+        y = (y + h) % h;
+    }
+    else if (x < 0 || y < 0 || x >= w || y >= h)
+    {
+        return 0u;
+    }
+
+    return cellsIn[uint(y) * P.width + uint(x)];
+}
+
+void main()
+{
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= P.width || y >= P.height) return;
+
+    int xi = int(x);
+    int yi = int(y);
+
+    // Đếm 8 ô xung quanh đang sống
+    uint neighbors = 0u;
+    for (int dy = -1; dy <= 1; dy++)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            if (dx == 0 && dy == 0) continue;
+            neighbors += cellAt(xi + dx, yi + dy);
+        }
+    }
+
+    uint idx = y * P.width + x;
+    bool alive = cellsIn[idx] != 0u;
+
+    // Luật Conway: ô sống có 2 hoặc 3 hàng xóm sống thì sống tiếp;
+    //              ô chết có đúng 3 hàng xóm sống thì hồi sinh; còn lại thì chết
+    bool nextAlive = (neighbors == 3u) || (alive && neighbors == 2u);
+
+    cellsOut[idx] = nextAlive ? 1u : 0u;
+}

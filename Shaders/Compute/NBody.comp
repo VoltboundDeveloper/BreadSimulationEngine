@@ -1,0 +1,76 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+struct Body
+{
+    vec4 Position;
+    vec4 Velocity;
+};
+
+layout(std430, binding = 0)
+buffer Bodies
+{
+    Body bodies[];
+};
+
+const uint BODY_COUNT = 1000u;
+
+const float G = 1.0;
+
+const float DELTA_TIME = 0.016;
+
+void main()
+{
+    uint id =
+        gl_GlobalInvocationID.x;
+
+    if(id >= BODY_COUNT)
+        return;
+
+    vec3 totalForce =
+        vec3(0.0);
+
+    vec3 myPos =
+        bodies[id].Position.xyz;
+
+    for(uint i = 0; i < BODY_COUNT; i++)
+    {
+        if(i == id)
+            continue;
+
+        vec3 dir =
+            bodies[i].Position.xyz -
+            myPos;
+
+        float distance =
+            max(length(dir), 0.1);
+
+        totalForce +=
+            normalize(dir)
+            *
+            (
+                G
+                /
+                (distance * distance)
+            );
+    }
+
+    bodies[id].Velocity.xyz +=
+        totalForce *
+        DELTA_TIME;
+
+    bodies[id].Position.xyz +=
+        bodies[id].Velocity.xyz *
+        DELTA_TIME;
+
+    if(bodies[id].Position.y < 0.0)
+    {
+        bodies[id].Position.y = 0.0;
+
+        bodies[id].Velocity.y =
+            -bodies[id].Velocity.y
+            *
+            0.75;
+    }
+}

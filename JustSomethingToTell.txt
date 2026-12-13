@@ -1,0 +1,5 @@
+Cái này ban đầu là 1 project game của tôi khi tôi tính tự viết engine cho game của mình
+và tôi nhận ra tự viết engine khá là dở, nhưng mà tôi lấy nó, phát triển tiếp theo hướng khác và tôi đem nó đi thi khoa học kĩ thuật luôn
+Giám khảo khen không ngớt lời, khen lúc phụ Huynh và bạn bè đứng cạnh, đủ cho tôi sĩ cả đời nhưng tôi không được chọn đi thi cấp cao hơn vì đơn giản là nó không có ứng dung được trong môi trường học bình thường, mà chỉ dành cho coder và các nhà khoa học á bruhhhhhhhh
+
+Có ý tưởng cho năm sau rồi: ARM to x86 binary translator

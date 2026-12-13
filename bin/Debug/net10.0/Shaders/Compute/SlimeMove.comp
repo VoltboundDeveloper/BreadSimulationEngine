@@ -1,0 +1,121 @@
+#version 450
+
+// 4*4*4 = 64 invocations: an toàn với mọi GPU (spec bảo đảm tối thiểu 128)
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(std430, binding = 0) readonly buffer ParamsBuf
+{
+    uint sizeX;
+    uint sizeY;
+    uint sizeZ;
+    uint frame;
+    float decay;
+    float diffuse;
+    float randomChance;   // xác suất đi ngẫu nhiên (0..1)
+    float pad1;
+} P;
+
+layout(std430, binding = 1) readonly buffer SlimeCurBuf { uint slimeCur[]; };
+layout(std430, binding = 2) buffer SlimeNextBuf { uint slimeNext[]; };
+layout(std430, binding = 3) readonly buffer PheroCurBuf { float pheroCur[]; };
+
+const ivec3 DIRS[6] = ivec3[6](
+    ivec3( 1, 0, 0), ivec3(-1, 0, 0),
+    ivec3( 0, 1, 0), ivec3( 0,-1, 0),
+    ivec3( 0, 0, 1), ivec3( 0, 0,-1)
+);
+
+uint pcg(uint v)
+{
+    uint state = v * 747796405u + 2891336653u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+bool inside(ivec3 p, ivec3 size)
+{
+    return all(greaterThanEqual(p, ivec3(0))) && all(lessThan(p, size));
+}
+
+uint toIndex(ivec3 p)
+{
+    return uint(p.x) + P.sizeX * (uint(p.y) + P.sizeY * uint(p.z));
+}
+
+// Bật: slime không được quay đầu ngay lập tức (chặn vòng lặp 1 -> 2 -> 1 -> 2...)
+const bool NO_BACKTRACK = true;
+
+void main()
+{
+    uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= P.sizeX || id.y >= P.sizeY || id.z >= P.sizeZ) return;
+
+    ivec3 pos = ivec3(id);
+    ivec3 size = ivec3(P.sizeX, P.sizeY, P.sizeZ);
+    uint idx = toIndex(pos);
+
+    // Trạng thái ô: 0 = trống, 1..6 = (hướng vừa đi) + 1, 7 = chưa đi / đứng yên
+    uint state = slimeCur[idx];
+    if (state == 0u) return;
+
+    // DIRS xếp theo cặp đối nhau (0/1, 2/3, 4/5) nên hướng ngược = i ^ 1
+    int forbidden = -1;
+    if (NO_BACKTRACK && state >= 1u && state <= 6u)
+        forbidden = int(state - 1u) ^ 1;
+
+    uint rng = pcg(idx ^ pcg(P.frame));
+    bool useRandom = float(rng % 10000u) < P.randomChance * 10000.0;
+
+    int bestDir = -1;
+    float bestPheromone = 0.0;
+
+    if (!useRandom)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            if (i == forbidden) continue;
+
+            ivec3 n = pos + DIRS[i];
+            if (!inside(n, size)) continue;
+
+            float p = pheroCur[toIndex(n)];
+            if (p > bestPheromone)
+            {
+                bestPheromone = p;
+                bestDir = i;
+            }
+        }
+    }
+
+    // Không có hướng pheromone dương, hoặc rơi vào nhánh random -> chọn ngẫu nhiên 1 hướng hợp lệ
+    if (useRandom || bestDir < 0)
+    {
+        rng = pcg(rng);
+        uint start = rng % 6u;
+        for (uint k = 0u; k < 6u; k++)
+        {
+            int d = int((start + k) % 6u);
+            if (d == forbidden) continue;
+
+            if (inside(pos + DIRS[d], size))
+            {
+                bestDir = d;
+                break;
+            }
+        }
+    }
+
+    ivec3 target = pos;
+    uint newState = 7u;
+    if (bestDir >= 0)
+    {
+        target = pos + DIRS[bestDir];
+        newState = uint(bestDir) + 1u;
+    }
+
+    // Giành ô đích bằng atomic. Thua thì ở lại ô cũ.
+    if (atomicCompSwap(slimeNext[toIndex(target)], 0u, newState) != 0u)
+    {
+        atomicCompSwap(slimeNext[idx], 0u, 7u);
+    }
+}
